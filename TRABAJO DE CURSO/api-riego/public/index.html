@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Riego LoRa</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f4f6f4; color: #1d2a1f; }
+    h1 { font-size: 1.4rem; margin: 0 0 16px; }
+    .tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .tarjeta { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .etiqueta { font-size: .8rem; color: #5b6b5d; }
+    .valor { font-size: 1.6rem; font-weight: 600; margin-top: 4px; }
+    .on { color: #1f7a3a; } .off { color: #555; } .bloq { color: #b3261e; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; font-size: .85rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eee; }
+    th { background: #e8eee8; }
+  </style>
+</head>
+<body>
+  <h1>Sistema de riego · malla LoRa</h1>
+
+  <div class="tarjetas">
+    <div class="tarjeta"><div class="etiqueta">Nivel del depósito</div><div class="valor" id="nivel">–</div></div>
+    <div class="tarjeta"><div class="etiqueta">Humedad del suelo</div><div class="valor" id="humedad">–</div></div>
+    <div class="tarjeta"><div class="etiqueta">Riego</div><div class="valor" id="riego">–</div></div>
+    <div class="tarjeta"><div class="etiqueta">Agua usada (estimada)</div><div class="valor" id="litros">–</div></div>
+  </div>
+
+  <h2 style="font-size:1.1rem">Últimos mensajes de la malla</h2>
+  <table>
+    <thead><tr><th>Hora</th><th>Nodo</th><th>Saltos</th><th>RSSI</th><th>Mensaje</th></tr></thead>
+    <tbody id="mensajes"></tbody>
+  </table>
+
+  <script>
+    async function actualizar() {
+      try {
+        const e = await (await fetch('/api/estado')).json();
+        document.getElementById('nivel').textContent = e.nivel_cm !== null ? e.nivel_cm + ' cm' : '–';
+        document.getElementById('humedad').textContent = e.humedad !== null ? e.humedad + ' %' : '–';
+        const riego = document.getElementById('riego');
+        riego.textContent = e.bloqueado ? 'BLOQUEADO' : e.riego;
+        riego.className = 'valor ' + (e.bloqueado ? 'bloq' : e.riego === 'ON' ? 'on' : 'off');
+        document.getElementById('litros').textContent = e.litros_totales_estimados + ' L';
+
+        const msgs = await (await fetch('/api/mensajes?limite=15')).json();
+        document.getElementById('mensajes').innerHTML = msgs.map(m =>
+          `<tr><td>${new Date(m.recibido).toLocaleTimeString()}</td><td>${m.origen}</td>` +
+          `<td>${m.saltos ?? ''}</td><td>${m.rssi ?? ''}</td><td>${m.payload}</td></tr>`
+        ).join('');
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    actualizar();
+    setInterval(actualizar, 3000);
+  </script>
+</body>
+</html>

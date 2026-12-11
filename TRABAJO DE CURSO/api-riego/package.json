@@ -1,0 +1,16 @@
+{
+  "name": "api-riego",
+  "version": "1.0.0",
+  "description": "API del sistema de riego con malla LoRa: recibe los mensajes del gateway y guarda el estado",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "prueba": "node prueba.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
