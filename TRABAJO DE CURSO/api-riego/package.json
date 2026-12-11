@@ -1,16 +1,18 @@
 {
   "name": "api-riego",
-  "version": "1.0.0",
-  "description": "API del sistema de riego con malla LoRa: recibe los mensajes del gateway y guarda el estado",
+  "version": "2.0.0",
+  "description": "API del sistema de riego con malla LoRa: recibe los mensajes del gateway, los guarda en Supabase y los muestra en gráficas",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "prueba": "node prueba.js"
+    "dev": "node --env-file=.env server.js",
+    "prueba": "node --env-file=.env prueba.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.6"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.49.0",
     "express": "^4.21.2"
   }
 }

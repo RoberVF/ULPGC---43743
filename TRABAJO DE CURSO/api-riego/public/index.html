@@ -4,17 +4,42 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Riego LoRa</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f4f6f4; color: #1d2a1f; }
+    :root {
+      --fondo: #f4f6f4;
+      --surface-1: #ffffff;
+      --text-primary: #1d2a1f;
+      --text-secondary: #5b6b5d;
+      --rejilla: #e6ebe6;
+      --series-1: #257de0;
+      --series-2: #f47230;
+      --good: #0aac23;
+      --critical: #dc3c3d;
+    }
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: var(--fondo); color: var(--text-primary); }
     h1 { font-size: 1.4rem; margin: 0 0 16px; }
-    .tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 24px; }
-    .tarjeta { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-    .etiqueta { font-size: .8rem; color: #5b6b5d; }
+    h2 { font-size: 1.05rem; margin: 0 0 10px; }
+    .tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .tarjeta, .panel { background: var(--surface-1); border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .etiqueta { font-size: .8rem; color: var(--text-secondary); }
     .valor { font-size: 1.6rem; font-weight: 600; margin-top: 4px; }
-    .on { color: #1f7a3a; } .off { color: #555; } .bloq { color: #b3261e; }
-    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; font-size: .85rem; }
+    .estado { display: inline-flex; align-items: center; gap: 8px; }
+    .estado::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #9aa39b; }
+    .estado.on::before { background: var(--good); }
+    .estado.bloq::before { background: var(--critical); }
+    .filtros { display: flex; gap: 6px; margin-bottom: 12px; align-items: center; }
+    .filtros span { font-size: .85rem; color: var(--text-secondary); margin-right: 4px; }
+    .filtros button { border: 1px solid #cfd8cf; background: var(--surface-1); color: var(--text-primary); border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: .85rem; }
+    .filtros button.activo { background: var(--text-primary); color: #fff; border-color: var(--text-primary); }
+    .graficas { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .lienzo { position: relative; height: 240px; }
+    .vacio { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: var(--text-secondary); font-size: .9rem; }
+    table { width: 100%; border-collapse: collapse; background: var(--surface-1); border-radius: 10px; overflow: hidden; font-size: .85rem; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eee; }
     th { background: #e8eee8; }
+    @media (max-width: 500px) { .graficas { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -23,38 +48,195 @@
   <div class="tarjetas">
     <div class="tarjeta"><div class="etiqueta">Nivel del depósito</div><div class="valor" id="nivel">–</div></div>
     <div class="tarjeta"><div class="etiqueta">Humedad del suelo</div><div class="valor" id="humedad">–</div></div>
-    <div class="tarjeta"><div class="etiqueta">Riego</div><div class="valor" id="riego">–</div></div>
+    <div class="tarjeta"><div class="etiqueta">Riego</div><div class="valor"><span class="estado" id="riego">–</span></div></div>
     <div class="tarjeta"><div class="etiqueta">Agua usada (estimada)</div><div class="valor" id="litros">–</div></div>
   </div>
 
-  <h2 style="font-size:1.1rem">Últimos mensajes de la malla</h2>
+  <div class="filtros" id="filtros">
+    <span>Periodo:</span>
+    <button data-horas="1" class="activo">1 hora</button>
+    <button data-horas="24">24 horas</button>
+    <button data-horas="168">7 días</button>
+  </div>
+
+  <div class="graficas">
+    <div class="panel"><h2>Nivel del depósito (cm)</h2>
+      <div class="lienzo"><canvas id="gNivel"></canvas><div class="vacio">Sin datos en este periodo</div></div></div>
+    <div class="panel"><h2>Humedad del suelo (%)</h2>
+      <div class="lienzo"><canvas id="gHumedad"></canvas><div class="vacio">Sin datos en este periodo</div></div></div>
+    <div class="panel"><h2>Agua por riego (litros estimados)</h2>
+      <div class="lienzo"><canvas id="gRiegos"></canvas><div class="vacio">Sin riegos en este periodo</div></div></div>
+    <div class="panel"><h2>Calidad del enlace con el gateway (RSSI, dBm)</h2>
+      <div class="lienzo"><canvas id="gRssi"></canvas><div class="vacio">Sin datos en este periodo</div></div></div>
+  </div>
+
+  <h2>Últimos mensajes de la malla</h2>
   <table>
     <thead><tr><th>Hora</th><th>Nodo</th><th>Saltos</th><th>RSSI</th><th>Mensaje</th></tr></thead>
     <tbody id="mensajes"></tbody>
   </table>
 
   <script>
-    async function actualizar() {
-      try {
-        const e = await (await fetch('/api/estado')).json();
-        document.getElementById('nivel').textContent = e.nivel_cm !== null ? e.nivel_cm + ' cm' : '–';
-        document.getElementById('humedad').textContent = e.humedad !== null ? e.humedad + ' %' : '–';
-        const riego = document.getElementById('riego');
-        riego.textContent = e.bloqueado ? 'BLOQUEADO' : e.riego;
-        riego.className = 'valor ' + (e.bloqueado ? 'bloq' : e.riego === 'ON' ? 'on' : 'off');
-        document.getElementById('litros').textContent = e.litros_totales_estimados + ' L';
+    const css = getComputedStyle(document.documentElement);
+    const color = (v) => css.getPropertyValue(v).trim();
+    const COLORES_NODO = { 1: color('--series-1'), 2: color('--series-2') };
+    let horas = 1;
 
-        const msgs = await (await fetch('/api/mensajes?limite=15')).json();
-        document.getElementById('mensajes').innerHTML = msgs.map(m =>
-          `<tr><td>${new Date(m.recibido).toLocaleTimeString()}</td><td>${m.origen}</td>` +
-          `<td>${m.saltos ?? ''}</td><td>${m.rssi ?? ''}</td><td>${m.payload}</td></tr>`
-        ).join('');
-      } catch (err) {
-        console.error(err);
-      }
+    Chart.defaults.font.family = 'system-ui, sans-serif';
+    Chart.defaults.color = color('--text-secondary');
+    Chart.defaults.borderColor = color('--rejilla');
+
+    const formatoTiempo = {
+      tooltipFormat: 'dd/MM HH:mm:ss',
+      displayFormats: { second: 'HH:mm:ss', minute: 'HH:mm', hour: 'dd/MM HH:mm', day: 'dd/MM' }
+    };
+
+    function graficaLinea(id, opcionesY, leyenda) {
+      return new Chart(document.getElementById(id), {
+        type: 'line',
+        data: { datasets: [] },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: leyenda, labels: { boxWidth: 12, boxHeight: 2 } },
+            tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.parsed.y.toFixed(1)}` } }
+          },
+          elements: {
+            line: { borderWidth: 2, tension: 0.25 },
+            point: { radius: 0, hoverRadius: 5, hitRadius: 10, hoverBorderWidth: 2, hoverBorderColor: '#fff' }
+          },
+          scales: {
+            x: { type: 'time', time: formatoTiempo, grid: { display: false }, ticks: { maxTicksLimit: 6 } },
+            y: { ...opcionesY, ticks: { maxTicksLimit: 5 } }
+          }
+        }
+      });
     }
-    actualizar();
-    setInterval(actualizar, 3000);
+
+    const gNivel = graficaLinea('gNivel', { beginAtZero: true }, false);
+    const gHumedad = graficaLinea('gHumedad', { min: 0, max: 100 }, false);
+    const gRssi = graficaLinea('gRssi', {}, true);
+
+    const gRiegos = new Chart(document.getElementById('gRiegos'), {
+      type: 'bar',
+      data: { labels: [], datasets: [] },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (c) => `${c.parsed.y} L en ${c.dataset.duraciones[c.dataIndex]} s`
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } },
+          y: { beginAtZero: true, ticks: { maxTicksLimit: 5 } }
+        }
+      }
+    });
+
+    function mostrarVacio(grafica, vacio) {
+      grafica.canvas.parentElement.querySelector('.vacio').style.display = vacio ? 'flex' : 'none';
+    }
+
+    function serie(nombre, filas, colorLinea, campoValor) {
+      return {
+        label: nombre,
+        data: filas.map((f) => ({ x: new Date(f.instante).getTime(), y: f[campoValor] })),
+        borderColor: colorLinea,
+        backgroundColor: colorLinea,
+        pointHoverBackgroundColor: colorLinea,
+        pointRadius: filas.length < 30 ? 3 : 0   // Con pocos puntos se marcan para que se vean
+      };
+    }
+
+    // El eje X abarca siempre el periodo elegido, aunque solo haya datos en una parte
+    function fijarPeriodo(grafica) {
+      grafica.options.scales.x.min = Date.now() - horas * 3600 * 1000;
+      grafica.options.scales.x.max = Date.now();
+    }
+
+    async function pedir(url) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${url} -> ${r.status}`);
+      return r.json();
+    }
+
+    async function actualizarEstado() {
+      const e = await pedir('/api/estado');
+      document.getElementById('nivel').textContent = e.nivel_cm !== null ? e.nivel_cm.toFixed(1) + ' cm' : '–';
+      document.getElementById('humedad').textContent = e.humedad !== null ? e.humedad.toFixed(1) + ' %' : '–';
+      const riego = document.getElementById('riego');
+      riego.textContent = e.bloqueado ? 'BLOQUEADO' : e.riego;
+      riego.className = 'estado ' + (e.bloqueado ? 'bloq' : e.riego === 'ON' ? 'on' : '');
+      document.getElementById('litros').textContent = e.litros_totales_estimados + ' L';
+
+      const msgs = await pedir('/api/mensajes?limite=15');
+      document.getElementById('mensajes').innerHTML = msgs.map((m) =>
+        `<tr><td>${new Date(m.recibido).toLocaleTimeString('es-ES')}</td><td>${m.origen}</td>` +
+        `<td>${m.saltos ?? ''}</td><td>${m.rssi ?? ''}</td><td>${m.payload}</td></tr>`
+      ).join('');
+    }
+
+    async function actualizarGraficas() {
+      const [nivel, humedad, riegos, rssi] = await Promise.all([
+        pedir(`/api/lecturas?tipo=nivel&horas=${horas}`),
+        pedir(`/api/lecturas?tipo=humedad&horas=${horas}`),
+        pedir(`/api/riegos?horas=${horas}`),
+        pedir(`/api/rssi?horas=${horas}`)
+      ]);
+
+      [gNivel, gHumedad, gRssi].forEach(fijarPeriodo);
+
+      gNivel.data.datasets = [serie('Nivel', nivel, color('--series-1'), 'valor')];
+      gNivel.update();
+      mostrarVacio(gNivel, nivel.length === 0);
+
+      gHumedad.data.datasets = [serie('Humedad', humedad, color('--series-1'), 'valor')];
+      gHumedad.update();
+      mostrarVacio(gHumedad, humedad.length === 0);
+
+      const nodos = [...new Set(rssi.map((f) => f.origen))].sort();
+      gRssi.data.datasets = nodos.map((n) =>
+        serie(`Nodo ${n}`, rssi.filter((f) => f.origen === n), COLORES_NODO[n] || '#8a8f8a', 'rssi'));
+      gRssi.update();
+      mostrarVacio(gRssi, rssi.length === 0);
+
+      const formato = horas > 24
+        ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
+        : { hour: '2-digit', minute: '2-digit' };
+      gRiegos.data.labels = riegos.map((r) => new Date(r.recibido).toLocaleString('es-ES', formato));
+      gRiegos.data.datasets = [{
+        data: riegos.map((r) => r.litros_estimados),
+        duraciones: riegos.map((r) => r.duracion_s),
+        backgroundColor: color('--series-1'),
+        borderRadius: { topLeft: 4, topRight: 4 },
+        borderSkipped: 'bottom',
+        maxBarThickness: 28
+      }];
+      gRiegos.update();
+      mostrarVacio(gRiegos, riegos.length === 0);
+    }
+
+    document.getElementById('filtros').addEventListener('click', (ev) => {
+      const boton = ev.target.closest('button');
+      if (!boton) return;
+      horas = Number(boton.dataset.horas);
+      document.querySelectorAll('#filtros button').forEach((b) => b.classList.toggle('activo', b === boton));
+      actualizarGraficas().catch(console.error);
+    });
+
+    actualizarEstado().catch(console.error);
+    actualizarGraficas().catch(console.error);
+    setInterval(() => actualizarEstado().catch(console.error), 5000);
+    setInterval(() => actualizarGraficas().catch(console.error), 30000);
   </script>
 </body>
 </html>
